@@ -501,6 +501,7 @@ ExceptionMessageBuilder::ExceptionMessageBuilder(Method* method, int bci) :
 
       if (_stacks->at(index) == nullptr) {
         _stacks->at_put(index, new SimulatedOperandStack());
+        // We don't generally know from which bci the exception object is coming.
         _stacks->at(index)->push(StackSlotAnalysisData(T_OBJECT));
       }
     }
@@ -700,9 +701,6 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         index = *(uint8_t*) (code_base + bci + 1);
       }
       stack->set_local_slot_written(index);
-      if ((code == Bytecodes::_lstore) || (code == Bytecodes::_dstore)) {
-        stack->set_local_slot_written(index + 1);
-      }
       stack->pop(-Bytecodes::depth(code));
       break;
     case Bytecodes::_istore_0:
