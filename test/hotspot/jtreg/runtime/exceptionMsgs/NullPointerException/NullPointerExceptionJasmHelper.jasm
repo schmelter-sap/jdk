@@ -1,0 +1,308 @@
+/*
+ * Copyright (c) 2026 SAP SE. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+public class NullPointerExceptionJasmHelper
+  version 55:0
+{
+    static Field nullField:"Ljava/lang/Object;";
+    static Field nullArray:"[Ljava/lang/Object;";
+
+    public static Method testMethodHandleInLdc:"()V"
+      stack 2 locals 0
+    {
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // The ldc variants we want to test.
+        ldc MethodHandle REF_invokeStatic:NullPointerExceptionJasmHelper.testMethodHandleInLdc:"()V";
+        pop;
+        ldc_w MethodHandle REF_invokeStatic:NullPointerExceptionJasmHelper.testMethodHandleInLdc:"()V";
+        pop;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testMethodTypeInLdc:"()V"
+      stack 2 locals 0
+    {
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // The ldc variants we want to test.
+        ldc MethodType "()V";
+        pop;
+        ldc_w MethodType "()V";
+        pop;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    // Working bootstrap method.
+    public static Method workingBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I"
+      stack 1 locals 3
+    {
+        iconst_0;
+        ireturn;
+    }
+
+    public static Method workingBootstrapLong:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)J"
+      stack 2 locals 3
+    {
+        lconst_0;
+        lreturn;
+    }
+
+    public static Method testDynamicInLdc:"()V"
+      stack 3 locals 0
+    {
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // Trigger the bootstrapping, so the tag should be Dynamic
+        ldc Dynamic REF_invokeStatic:NullPointerExceptionJasmHelper.workingBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I":dummy:"I";
+        pop;
+        ldc_w Dynamic REF_invokeStatic:NullPointerExceptionJasmHelper.workingBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I":dummy:"I";
+        pop;
+        ldc2_w Dynamic REF_invokeStatic:NullPointerExceptionJasmHelper.workingBootstrapLong:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)J":dummy:"J";
+        pop2;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    // Bootstrap method which throws a LinkageError.
+    public static Method failedBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I"
+      stack 2 locals 3
+    {
+        new class java/lang/LinkageError;
+        dup;
+        invokespecial Method java/lang/LinkageError."<init>":"()V";
+        athrow;
+    }
+
+    public static Method testDynamicInErrorInLdc:"(Z)V"
+      stack 2 locals 1
+    {
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // We do the (failing) ldc when the boolean flag is true.
+        iload_0;
+        ifeq L_cause_NPE;
+
+        // Trigger the failed bootstrapping, so the tag should be DynamicInError
+        ldc Dynamic REF_invokeStatic:NullPointerExceptionJasmHelper.failedBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I":dummy:"I";
+        pop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int;
+        stack_map class java/lang/Object;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testMethodHandleInErrorInLdc:"(Z)V"
+      stack 2 locals 1
+    {
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // We do the (failing) ldc when the boolean flag is true.
+        iload_0;
+        ifeq L_cause_NPE;
+
+        // Trigger the failure, so the tag should be MethodHandleInError.
+        ldc MethodHandle REF_invokeStatic:ClassWhichCannotBeFound.invalidMethod:"()V";
+        pop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int;
+        stack_map class java/lang/Object;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testMethodTypeInErrorInLdc:"(Z)V"
+      stack 2 locals 1
+    {
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // We do the (failing) ldc when the boolean flag is true.
+        iload_0;
+        ifeq L_cause_NPE;
+
+        // Trigger failure, so the tag should be MethodTypeInError.
+        ldc MethodType "(LClassWhichCannotBeFound;)V";
+        pop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int;
+        stack_map class java/lang/Object;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testTableswitchDoesntFallThrough:"()V"
+      stack 1 locals 0
+    {
+        // Check that we know that the tableswitch doesn't fall through.
+        try t1;
+        iconst_0;
+        tableswitch {
+            0: L_cause_NPE;
+            default: L_cause_NPE
+        };
+        endtry t1;
+
+        // We arrive here with one object on the stack. This fails if tableswitch falls through.
+        catch t1 java/lang/Throwable;
+        stack_frame_type full;
+        stack_map class java/lang/Throwable;
+        pop;
+
+      L_cause_NPE:
+        // Cause the NPE on nullField.
+        stack_frame_type full;
+        stack_map;
+        getstatic Field nullField:"Ljava/lang/Object;";
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testLookupswitchDoesntFallThrough:"()V"
+      stack 1 locals 0
+    {
+        // Check that we know that the lookupswitch doesn't fall through.
+        try t1;
+        iconst_0;
+        lookupswitch {
+            0: L_cause_NPE;
+            default: L_cause_NPE
+        };
+        endtry t1;
+
+        // We arrive here with one object on the stack. This fails if lookupswitch falls through.
+        catch t1 java/lang/Throwable;
+        stack_frame_type full;
+        stack_map class java/lang/Throwable;
+        pop;
+
+      L_cause_NPE:
+        // Cause the NPE on nullField.
+        stack_frame_type full;
+        stack_map;
+        getstatic Field nullField:"Ljava/lang/Object;";
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    // We need this in jasm, since the javac optimizes it.
+    // The original code would look like (with c1 and c2 being the two arguments)
+    // (c1 ? (c2 ? nullField : nullField) : (c2 ? nullArray : nullArray)).notify()
+    // This first merges the two nullFields (resulting in an INVALID entry with type OBJECT)
+    // and the second results in an INVALID ENTRY with type ARRAY.
+    // This must be merged to an INVALID entry with type OBJECT.
+    public static Method testMergingOfInvalidEntries:"(ZZ)V"
+        stack 1 locals 2
+    {
+        iload 0;
+        ifeq l_array;
+
+        iload 1;
+        ifeq l_field;
+        getstatic Field nullField:"Ljava/lang/Object;";
+        goto l_field_merge;
+      l_field:
+        stack_frame_type full;
+        locals_map int, int;
+        getstatic Field nullField:"Ljava/lang/Object;";
+      l_field_merge:
+        stack_frame_type full;
+        locals_map int, int;
+        stack_map class java/lang/Object;
+        goto L_cause_NPE;
+
+      l_array:
+        stack_frame_type full;
+        locals_map int, int;
+        iload 1;
+        ifeq l_array2;
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+        goto l_array_merge;
+      l_array2:
+        stack_frame_type full;
+        locals_map int, int;
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+      l_array_merge:
+        stack_frame_type full;
+        locals_map int, int;
+        stack_map class java/lang/Object;
+        nop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int, int;
+        stack_map class java/lang/Object;
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    // Check if we handle getting an NPE directly from the exception object on the
+    // stack correctly. javac cannot be used to test this, since it will always store
+    // the exception in a local variable first. But bytecode optimizers might rewrite
+    // the bytecodes to do this.
+    public static Method testExceptionByExceptionOnStack:"()V"
+      stack 3 locals 0
+    {
+        try t1;
+        new class java/io/InvalidClassException;
+        dup;
+        ldc String "";
+        invokespecial Method java/io/InvalidClassException."<init>":"(Ljava/lang/String;)V";
+        athrow;
+        endtry t1;
+
+        catch t1 java/io/InvalidClassException;
+        stack_frame_type full;
+        stack_map class java/io/InvalidClassException;
+        // Directly access the classname field without storing the exception to a local variable.
+        getfield Field java/io/InvalidClassException.classname:"Ljava/lang/String;";
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+}

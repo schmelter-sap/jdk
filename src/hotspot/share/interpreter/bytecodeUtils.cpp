@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2019 SAP SE. All rights reserved.
+ * Copyright (c) 2019, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -388,7 +388,7 @@ StackSlotAnalysisData StackSlotAnalysisData::merge(StackSlotAnalysisData other) 
   if (get_type() != other.get_type()) {
     if (((get_type() == T_OBJECT) || (get_type() == T_ARRAY)) &&
         ((other.get_type() == T_OBJECT) || (other.get_type() == T_ARRAY))) {
-      if (get_bci() == other.get_bci()) {
+      if (has_bci() && (get_bci() == other.get_bci())) {
         return StackSlotAnalysisData(get_bci(), T_OBJECT);
       } else {
         return StackSlotAnalysisData(T_OBJECT);
@@ -501,7 +501,7 @@ ExceptionMessageBuilder::ExceptionMessageBuilder(Method* method, int bci) :
 
       if (_stacks->at(index) == nullptr) {
         _stacks->at_put(index, new SimulatedOperandStack());
-        _stacks->at(index)->push(index, T_OBJECT);
+        _stacks->at(index)->push(StackSlotAnalysisData(T_OBJECT));
       }
     }
   }
@@ -634,10 +634,20 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
     case Bytecodes::_aload_1:
     case Bytecodes::_aload_2:
     case Bytecodes::_aload_3:
-    case Bytecodes::_iinc:
     case Bytecodes::_new:
       stack->push(bci, Bytecodes::result_type(code));
       break;
+
+    case Bytecodes::_iinc: {
+      int index;
+      if (is_wide) {
+        index = Bytes::get_Java_u2(code_base + bci + 2);
+      } else {
+        index = *(uint8_t*)(code_base + bci + 1);
+      }
+      stack->set_local_slot_written(index);
+      break;
+    }
 
     case Bytecodes::_ldc:
     case Bytecodes::_ldc_w:
@@ -661,22 +671,8 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         }
       }
 
-      constantTag tag = cp->constant_tag_at(cp_index);
-      if (tag.is_klass()  || tag.is_unresolved_klass() ||
-          tag.is_method() || tag.is_interface_method() ||
-          tag.is_field()  || tag.is_string()) {
-        stack->push(bci, T_OBJECT);
-      } else if (tag.is_int()) {
-        stack->push(bci, T_INT);
-      } else if (tag.is_long()) {
-        stack->push(bci, T_LONG);
-      } else if (tag.is_float()) {
-        stack->push(bci, T_FLOAT);
-      } else if (tag.is_double()) {
-        stack->push(bci, T_DOUBLE);
-      } else {
-        assert(false, "Unexpected tag");
-      }
+      BasicType bt = cp->basic_type_for_constant_at(cp_index);
+      stack->push(bci, is_subword_type(bt) ? T_INT : bt);
       break;
     }
 
@@ -704,6 +700,9 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         index = *(uint8_t*) (code_base + bci + 1);
       }
       stack->set_local_slot_written(index);
+      if ((code == Bytecodes::_lstore) || (code == Bytecodes::_dstore)) {
+        stack->set_local_slot_written(index + 1);
+      }
       stack->pop(-Bytecodes::depth(code));
       break;
     case Bytecodes::_istore_0:
@@ -956,6 +955,7 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         dests.push(bci + (int32_t) Bytes::get_Java_u4(code_base + pos + 12 + 4 * (i - low)));
       }
 
+      flow_ended = true;
       break;
     }
 
@@ -969,6 +969,7 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         dests.push(bci + (int32_t) Bytes::get_Java_u4(code_base + pos + 12 + 8 * i));
       }
 
+      flow_ended = true;
       break;
     }
 
@@ -1273,22 +1274,22 @@ bool ExceptionMessageBuilder::print_NPE_cause0(outputStream* os, int bci, int sl
   switch (code) {
     case Bytecodes::_iload_0:
     case Bytecodes::_aload_0:
-      print_local_var(os, source_bci, _method, 0, !stack->local_slot_was_written(0));
+      print_local_var(os, source_bci, _method, 0, !_stacks->at(source_bci)->local_slot_was_written(0));
       return true;
 
     case Bytecodes::_iload_1:
     case Bytecodes::_aload_1:
-      print_local_var(os, source_bci, _method, 1, !stack->local_slot_was_written(1));
+      print_local_var(os, source_bci, _method, 1, !_stacks->at(source_bci)->local_slot_was_written(1));
       return true;
 
     case Bytecodes::_iload_2:
     case Bytecodes::_aload_2:
-      print_local_var(os, source_bci, _method, 2, !stack->local_slot_was_written(2));
+      print_local_var(os, source_bci, _method, 2, !_stacks->at(source_bci)->local_slot_was_written(2));
       return true;
 
     case Bytecodes::_iload_3:
     case Bytecodes::_aload_3:
-      print_local_var(os, source_bci, _method, 3, !stack->local_slot_was_written(3));
+      print_local_var(os, source_bci, _method, 3, !_stacks->at(source_bci)->local_slot_was_written(3));
       return true;
 
     case Bytecodes::_iload:
@@ -1299,7 +1300,7 @@ bool ExceptionMessageBuilder::print_NPE_cause0(outputStream* os, int bci, int sl
       } else {
         index = *(uint8_t*) (code_base + source_bci + 1);
       }
-      print_local_var(os, source_bci, _method, index, !stack->local_slot_was_written(index));
+      print_local_var(os, source_bci, _method, index, !_stacks->at(source_bci)->local_slot_was_written(index));
       return true;
     }
 

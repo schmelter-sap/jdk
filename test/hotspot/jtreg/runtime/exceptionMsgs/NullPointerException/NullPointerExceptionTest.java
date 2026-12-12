@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2019 SAP SE. All rights reserved.
+ * Copyright (c) 2019, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -32,6 +32,7 @@
  * @modules java.base/java.lang:open
  * @library /testlibrary/asm
  * @library /test/lib
+ * @compile NullPointerExceptionJasmHelper.jasm
  * @compile -g NullPointerExceptionTest.java
  * @run main/othervm -XX:MaxJavaStackTraceDepth=1 -XX:+ShowCodeDetailsInExceptionMessages NullPointerExceptionTest hasDebugInfo
  */
@@ -45,6 +46,7 @@
  * @modules java.base/java.lang:open
  * @library /testlibrary/asm
  * @library /test/lib
+ * @compile NullPointerExceptionJasmHelper.jasm
  * @compile NullPointerExceptionTest.java
  * @run main/othervm -XX:MaxJavaStackTraceDepth=1 -XX:+ShowCodeDetailsInExceptionMessages NullPointerExceptionTest
  */
@@ -173,6 +175,18 @@ public class NullPointerExceptionTest {
 
         // Some more interesting complex messages.
         t.testComplexMessages();
+
+        // Handling of ldc for method handles and friends.
+        t.testLdcSpecialCases();
+
+        // Handling of tableswitch/lookupswitch.
+        t.testSwitches();
+
+        // Tests merging special cases.
+        t.testMerging();
+
+        // Test handling of exception handlers.
+        t.testExceptionHandlers();
     }
 
     // Helper method to cause test case.
@@ -1226,6 +1240,19 @@ public class NullPointerExceptionTest {
                   .substring(2);
     }
 
+    public void overwriteParameterAsSideEffect(String s) {
+        s.concat(s = "");
+    }
+
+    public void iincTest(int[][] a, int i) {
+        i++;
+        a[i][0] = 1;
+    }
+
+    public void iincTest2(int[][] a, int i) {
+        a[i++][0] = 1;
+    }
+
     // The double placeholder takes two slots on the stack.
     public void testParametersTestMethod(A a, double placeholder, B b, Integer i) throws Exception {
         try {
@@ -1255,6 +1282,33 @@ public class NullPointerExceptionTest {
             checkMessage(e, "int my_i = i; // i is a parameter of type Integer.",  e.getMessage(),
                          "Cannot invoke \"java.lang.Integer.intValue()\" because " +
                          (hasDebugInfo ? "\"i\"" : "\"<parameter4>\"") + " is null");
+        }
+
+        try {
+            overwriteParameterAsSideEffect(null);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "s.concat(s = \"\"); // s is null",  e.getMessage(),
+                         "Cannot invoke \"String.concat(String)\" because \"" +
+                         (hasDebugInfo ? "s" : "<parameter1>") + "\" is null");
+        }
+
+        try {
+            iincTest(new int[1][], -1);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "i++; a[i][0] = 1; // i is parameter",  e.getMessage(),
+                         "Cannot store to int array because \"" + (hasDebugInfo ? "a" : "<parameter1>") + "[" +
+                         (hasDebugInfo ? "i" : "<local2>") + "]\" is null");
+        }
+
+        try {
+            iincTest2(new int[1][], 0);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "a[i++][0] = 1; // i is parameter",  e.getMessage(),
+                         "Cannot store to int array because \"" + (hasDebugInfo ? "a" : "<parameter1>") + "[" +
+                         (hasDebugInfo ? "i" : "<parameter2>") + "]\" is null");
         }
 
         // If no debug information is available, only 64 parameters (this and i1 through i63)
@@ -1582,6 +1636,149 @@ public class NullPointerExceptionTest {
             checkMessage(e, "Integer a = null; int b = a.intValue();",  e.getMessage(),
                          "Cannot invoke \"java.lang.Integer.intValue()\" because " +
                          (hasDebugInfo ? "\"a\"" : "\"<local1>\"") + " is null");
+        }
+    }
+
+    public void testLdcSpecialCases() {
+        // We don't have debug info in the jasm file, so skip it.
+        if (hasDebugInfo) {
+            return;
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testMethodHandleInLdc();
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testMethodHandleInLdc>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testMethodTypeInLdc();
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testMethodTypeInLdc>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testDynamicInLdc();
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testDynamicInLdc>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+
+        // Prepare the ldc tag to be MethodTypeInError.
+        try {
+            NullPointerExceptionJasmHelper.testMethodTypeInErrorInLdc(true);
+            Asserts.fail();
+        } catch (LinkageError e) {
+            // Expected
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testMethodTypeInErrorInLdc(false);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testMethodTypeInErrorInLdc>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+
+        // Prepare the ldc tag to be MethodHandleInError.
+        try {
+            NullPointerExceptionJasmHelper.testMethodHandleInErrorInLdc(true);
+            Asserts.fail();
+        } catch (LinkageError e) {
+            // Expected
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testMethodHandleInErrorInLdc(false);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testMethodHandleInErrorInLdc>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+
+        // Prepare the ldc tag to be DynamicInError.
+        try {
+            NullPointerExceptionJasmHelper.testDynamicInErrorInLdc(true);
+            Asserts.fail();
+        } catch (LinkageError e) {
+            // Expected
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testDynamicInErrorInLdc(false);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testDynamicInErrorInLdc>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+    }
+
+    public void testSwitches() {
+        // We don't have debug info in the jasm file, so skip it.
+        if (hasDebugInfo) {
+            return;
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testTableswitchDoesntFallThrough();
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testTableswitchDoesntFallThrough>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testLookupswitchDoesntFallThrough();
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testLookupswitchDoesntFallThrough>", e.getMessage(),
+                         "Cannot invoke \"Object.notify()\" because \"NullPointerExceptionJasmHelper.nullField\" is null");
+        }
+    }
+
+    public void testMerging() {
+        // We don't have debug info in the jasm file, so skip it.
+        if (hasDebugInfo) {
+            return;
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testMergingOfInvalidEntries(false, false);
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<testMergingOfInvalidEntries>", e.getMessage(),
+                        "Cannot invoke \"Object.notify()\"");
+        }
+    }
+
+    private static class ExceptionWithNullField extends Exception {
+        public Object nullField;
+    }
+
+    public void testExceptionHandlers() {
+        try {
+            try {
+                throw new ExceptionWithNullField();
+            } catch (ExceptionWithNullField e) {
+                e.nullField.toString();
+                Asserts.fail();
+            }
+        } catch (NullPointerException e) {
+            checkMessage(e, "e.nullField.toString()", e.getMessage(),
+                        "Cannot invoke \"Object.toString()\" because \"" + (hasDebugInfo ? "e" : "<local1>") + ".nullField\" is null");
+        }
+
+        try {
+            NullPointerExceptionJasmHelper.testExceptionByExceptionOnStack();
+            Asserts.fail();
+        } catch (NullPointerException e) {
+            checkMessage(e, "<stack1>.classname.notify()", e.getMessage(),
+                        "Cannot invoke \"Object.notify()\" because \"classname\" is null");
         }
     }
 
